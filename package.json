@@ -1,6 +1,6 @@
 {
   "name": "sky-conditions-builder",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Builder module to create sky condition images for astrophotography",
   "license": "MIT",
   "author": "Ken Faubel",
