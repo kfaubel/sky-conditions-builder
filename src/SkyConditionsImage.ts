@@ -62,13 +62,13 @@ export class SkyConditionsImage {
     private readonly CURRENT_TIME_COLOR = "#FF0000";
     
     private readonly LEFT_MARGIN = 250;     // Space for row labels
-    private readonly TOP_MARGIN = 220;      // Space for title and time labels
+    private readonly TOP_MARGIN = 300;      // Space for title, weekday labels, and location rows
     private readonly SQUARE_WIDTH = 20;     // Narrow squares horizontally (hours across)
     private readonly SQUARE_HEIGHT = 26;    // Compressed to fit a fourth value row
     private readonly SQUARE_BORDER = 2;     // Border between squares
     private readonly SQUARE_WITH_BORDER = this.SQUARE_WIDTH + this.SQUARE_BORDER;
     
-    private readonly LOCATION_ROW_HEIGHT = 236;  // Keep block position; compress row heights inside
+    private readonly LOCATION_ROW_HEIGHT = 200;  // Compact vertical spacing for each location
     private readonly SUB_ROW_HEIGHT = 80;        // Height for each data type row (legacy constant, not currently used)
     
     private readonly TIME_INTERVAL = 1;     // Show every 1 hour
@@ -135,13 +135,16 @@ export class SkyConditionsImage {
             const forecast = forecasts[i];
             if (forecast) {
                 const yOffset = this.TOP_MARGIN + i * locationRowHeight;
-                this.drawTimeLabelsForLocation(ctx, forecast, locations[i], yOffset, globalStartUTC);
                 this.drawMidnightLinesForLocation(ctx, forecast, locations[i], yOffset, locationRowHeight, subRowHeight, globalStartUTC, displayMode);
                 const sunStates = displayMode === "all"
                     ? await this.buildSunStateTimeline(locations[i], globalStartUTC)
                     : [];
                 this.drawLocation(ctx, locations[i], forecast, yOffset, locationRowHeight, subRowHeight, globalStartUTC, sunStates, displayMode);
             }
+        }
+
+        if (locations.length > 0 && forecasts[0]) {
+            this.drawSharedDayLabels(ctx, forecasts[0], locations[0].timezone, globalStartUTC);
         }
 
         return img;
@@ -197,7 +200,7 @@ export class SkyConditionsImage {
         
         // Center the title
         const titleX = this.IMAGE_WIDTH / 2 - (title.length * 12);
-        const titleY = this.TOP_MARGIN - 150; // move title down so it's not clipped
+        const titleY = 70;
         ctx.fillText(title, titleX, titleY);
         this.logger.verbose(`  Title position: (${titleX}, 40)`);
     }
@@ -222,57 +225,35 @@ export class SkyConditionsImage {
         ctx.textBaseline = prevBaseline;
     }
 
-    private drawTimeLabelsForLocation(ctx: any, forecast: AstrosphericResponse, location: Location, yOffset: number, globalStartUTC: moment.Moment): void {
-         this.logger.verbose(`Drawing time labels for ${location.label}`);
+    private drawSharedDayLabels(ctx: any, forecast: AstrosphericResponse, timezone: string, globalStartUTC: moment.Moment): void {
+        if (!forecast || !forecast.RDPS_CloudCover || forecast.RDPS_CloudCover.length === 0) {
+            this.logger.warn("No forecast data available for shared day labels");
+            return;
+        }
 
-         if (!forecast || !forecast.RDPS_CloudCover || forecast.RDPS_CloudCover.length === 0) {
-             this.logger.warn("No forecast data available for time labels");
-             return;
-         }
+        ctx.fillStyle = this.TEXT_COLOR;
+        ctx.font = `36pt '${registeredFontName}'`;
 
-         ctx.fillStyle = this.TEXT_COLOR;
-         // Slightly larger and bold for better readability
-         ctx.font = `36pt '${registeredFontName}'`;
+        const prevAlign = ctx.textAlign || 'start';
+        const prevBaseline = ctx.textBaseline || 'alphabetic';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
 
-         const forecastStartUTC = moment.tz(forecast.UTCStartTime, 'UTC');
-
-         const prevAlign = ctx.textAlign || 'start';
-         const prevBaseline = ctx.textBaseline || 'alphabetic';
-         ctx.textAlign = 'center';
-         ctx.textBaseline = 'bottom';
-
-         let labelCount = 0;
-         for (let s = 0; s < this.NUM_SQUARES; s += 24) {
-             const end = Math.min(s + 24, this.NUM_SQUARES);
-
-            // Determine if this 24-hour block has any forecast data for this location
-            let hasData = false;
-            // Determine if any hour in this 24-hour block is available and not stale (>= now for this location)
-            const nowForLocationUTC = moment.tz(location.timezone).utc();
-            for (let j = s; j < end; j++) {
-                const tUTC = globalStartUTC.clone().add(j, 'hours');
-                const forecastIndex = tUTC.diff(forecastStartUTC, 'hours');
-                if (forecastIndex >= 0 && forecastIndex < forecast.RDPS_CloudCover.length && (tUTC.isSameOrAfter(nowForLocationUTC))) { hasData = true; break; }
-            }
-            if (!hasData) continue;
-
-            // Pixel center of block
+        for (let s = 0; s < this.NUM_SQUARES; s += 24) {
+            const end = Math.min(s + 24, this.NUM_SQUARES);
             const blockStartX = this.LEFT_MARGIN + s * this.SQUARE_WITH_BORDER;
             const blockEndX = this.LEFT_MARGIN + (end - 1) * this.SQUARE_WITH_BORDER + this.SQUARE_WIDTH;
             const x = Math.floor((blockStartX + blockEndX) / 2);
 
-            // Representative UTC time (middle of block), show label in local weekday
             const labelIndex = Math.floor((s + end - 1) / 2);
             const labelUTC = globalStartUTC.clone().add(labelIndex, 'hours');
-            const dayLabel = labelUTC.clone().tz(location.timezone).format('dddd');
-            const labelY = yOffset - 20; // place just above the location rows
-            ctx.fillText(dayLabel, x, labelY);
-            labelCount++;
+            const dayLabel = labelUTC.clone().tz(timezone).format('dddd');
+            ctx.fillText(dayLabel, x, 220);
         }
 
         ctx.textAlign = prevAlign as any;
         ctx.textBaseline = prevBaseline as any;
-        this.logger.verbose(`  Drew ${labelCount} day labels for ${location.label}`);
+        this.logger.verbose("Drew shared day labels across the bottom of the image");
     }
 
     private drawMidnightLinesForLocation(ctx: any, forecast: AstrosphericResponse, location: Location, yOffset: number, locationRowHeight: number, subRowHeight: number, globalStartUTC: moment.Moment, displayMode: DisplayMode): void {
@@ -289,7 +270,7 @@ export class SkyConditionsImage {
         // yStart should reach into label area where day labels live (labelY ~ yOffset - 20)
         const labelTop = yOffset - 36;
         const yStart = Math.max(40, labelTop); // don't go above title area
-        const cloudHeight = displayMode === "clouds" ? this.SQUARE_HEIGHT * 2 : this.SQUARE_HEIGHT;
+        const cloudHeight = displayMode === "clouds" ? this.SQUARE_HEIGHT * 2.5 : this.SQUARE_HEIGHT;
         const yEnd = displayMode === "clouds"
             ? yOffset + cloudHeight
             : yOffset + subRowHeight * 3 + this.SQUARE_HEIGHT; // bottom of Sun row
@@ -338,7 +319,7 @@ export class SkyConditionsImage {
           ctx.font = `30pt '${registeredFontName}'`;
           // Shift labels slightly right for spacing
           const labelOffsetX = this.LABEL_MARGIN + 20;
-          const cloudHeight = displayMode === "clouds" ? this.SQUARE_HEIGHT * 2 : this.SQUARE_HEIGHT;
+          const cloudHeight = displayMode === "clouds" ? this.SQUARE_HEIGHT * 2.5 : this.SQUARE_HEIGHT;
           ctx.fillText("Clouds", labelOffsetX, yOffset + cloudHeight / 2 + 5);
           if (displayMode === "all") {
               ctx.fillText("Transparency", labelOffsetX, yOffset + subRowHeight + this.SQUARE_HEIGHT / 2 + 5);
