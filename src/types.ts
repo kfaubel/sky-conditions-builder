@@ -5,12 +5,15 @@ export interface Location {
     timezone: string;
 }
 
+export type DisplayMode = "all" | "clouds";
+
 export interface SkyConditionsConfig {
     apiKey: string;
     title: string;
     baseURL: string;
     outputFilename: string;
     cacheDurationMinutes: number;
+    displayMode?: DisplayMode;
     locations: Location[];
 }
 

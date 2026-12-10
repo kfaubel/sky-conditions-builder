@@ -4,7 +4,7 @@ import * as moment from "moment-timezone";
 import * as fs from "fs";
 import { Writable } from "stream";
 import { LoggerInterface } from "./Logger";
-import { Location, ImageResult, AstrosphericResponse } from "./types";
+import { Location, ImageResult, AstrosphericResponse, DisplayMode } from "./types";
 import { AstrosphericAPI } from "./AstrosphericAPI";
 import { SunTimesService } from "./SunTimesService";
 import { Kache } from "./Kache";
@@ -85,7 +85,7 @@ export class SkyConditionsImage {
     }
 
     //async getImageStream(config: SkyConditionsConfig): Promise<ImageResult> {
-    private async renderImage(title: string, apiKey: string, baseURL: string, cacheDurationMinutes: number, locations: Location[]): Promise<any> {
+    private async renderImage(title: string, apiKey: string, baseURL: string, cacheDurationMinutes: number, locations: Location[], displayMode: DisplayMode = "all"): Promise<any> {
         this.logger.info("Starting sky conditions image generation");
         this.logger.verbose(`Font registration status: ${registeredFont !== null}, Font name: ${registeredFontName}`);
 
@@ -136,17 +136,19 @@ export class SkyConditionsImage {
             if (forecast) {
                 const yOffset = this.TOP_MARGIN + i * locationRowHeight;
                 this.drawTimeLabelsForLocation(ctx, forecast, locations[i], yOffset, globalStartUTC);
-                this.drawMidnightLinesForLocation(ctx, forecast, locations[i], yOffset, locationRowHeight, subRowHeight, globalStartUTC);
-                const sunStates = await this.buildSunStateTimeline(locations[i], globalStartUTC);
-                this.drawLocation(ctx, locations[i], forecast, yOffset, locationRowHeight, subRowHeight, globalStartUTC, sunStates);
+                this.drawMidnightLinesForLocation(ctx, forecast, locations[i], yOffset, locationRowHeight, subRowHeight, globalStartUTC, displayMode);
+                const sunStates = displayMode === "all"
+                    ? await this.buildSunStateTimeline(locations[i], globalStartUTC)
+                    : [];
+                this.drawLocation(ctx, locations[i], forecast, yOffset, locationRowHeight, subRowHeight, globalStartUTC, sunStates, displayMode);
             }
         }
 
         return img;
     }
 
-    public async getImage(title: string, apiKey: string, baseURL: string, cacheDurationMinutes: number, locations: Location[], outputFilename: string ): Promise<ImageResult | null> {
-        const img = await this.renderImage(title, apiKey, baseURL, cacheDurationMinutes, locations);
+    public async getImage(title: string, apiKey: string, baseURL: string, cacheDurationMinutes: number, locations: Location[], outputFilename: string, displayMode: DisplayMode = "all" ): Promise<ImageResult | null> {
+        const img = await this.renderImage(title, apiKey, baseURL, cacheDurationMinutes, locations, displayMode);
 
         this.logger.info("Encoding image to JPEG...");
         const jpegData = await this.encodeJPEG(img);
@@ -168,8 +170,8 @@ export class SkyConditionsImage {
         };
     }
 
-    public async getImagePng(title: string, apiKey: string, baseURL: string, cacheDurationMinutes: number, locations: Location[], outputFilename: string): Promise<string> {
-        const img = await this.renderImage(title, apiKey, baseURL, cacheDurationMinutes, locations);
+    public async getImagePng(title: string, apiKey: string, baseURL: string, cacheDurationMinutes: number, locations: Location[], outputFilename: string, displayMode: DisplayMode = "all"): Promise<string> {
+        const img = await this.renderImage(title, apiKey, baseURL, cacheDurationMinutes, locations, displayMode);
         const pngPath = outputFilename;
         const parentDir = pngPath.includes('/') ? pngPath.substring(0, pngPath.lastIndexOf('/')) : pngPath.includes('\\') ? pngPath.substring(0, pngPath.lastIndexOf('\\')) : '.';
         if (parentDir && parentDir !== '.') {
@@ -273,7 +275,7 @@ export class SkyConditionsImage {
         this.logger.verbose(`  Drew ${labelCount} day labels for ${location.label}`);
     }
 
-    private drawMidnightLinesForLocation(ctx: any, forecast: AstrosphericResponse, location: Location, yOffset: number, locationRowHeight: number, subRowHeight: number, globalStartUTC: moment.Moment): void {
+    private drawMidnightLinesForLocation(ctx: any, forecast: AstrosphericResponse, location: Location, yOffset: number, locationRowHeight: number, subRowHeight: number, globalStartUTC: moment.Moment, displayMode: DisplayMode): void {
         this.logger.verbose(`Drawing midnight dividers for ${location.label}`);
 
         if (!forecast || !forecast.RDPS_CloudCover || forecast.RDPS_CloudCover.length === 0) {
@@ -287,7 +289,10 @@ export class SkyConditionsImage {
         // yStart should reach into label area where day labels live (labelY ~ yOffset - 20)
         const labelTop = yOffset - 36;
         const yStart = Math.max(40, labelTop); // don't go above title area
-        const yEnd = yOffset + subRowHeight * 3 + this.SQUARE_HEIGHT; // bottom of Sun row
+        const cloudHeight = displayMode === "clouds" ? this.SQUARE_HEIGHT * 2 : this.SQUARE_HEIGHT;
+        const yEnd = displayMode === "clouds"
+            ? yOffset + cloudHeight
+            : yOffset + subRowHeight * 3 + this.SQUARE_HEIGHT; // bottom of Sun row
 
         // If this location is west of the viewer's local timezone, skip only the first divider.
         // This removes the leading midnight line that appears near the start of the row for westward locations.
@@ -315,7 +320,7 @@ export class SkyConditionsImage {
         }
     }
 
-    private drawLocation(ctx: any, location: Location, forecast: AstrosphericResponse, yOffset: number, locationRowHeight: number, subRowHeight: number, globalStartUTC: moment.Moment, sunStates: string[]): void {
+    private drawLocation(ctx: any, location: Location, forecast: AstrosphericResponse, yOffset: number, locationRowHeight: number, subRowHeight: number, globalStartUTC: moment.Moment, sunStates: string[], displayMode: DisplayMode): void {
          this.logger.info(`Drawing location: ${location.label} at yOffset=${yOffset}`);
 
           // Draw location label above the rows (larger, with more space below)
@@ -333,10 +338,13 @@ export class SkyConditionsImage {
           ctx.font = `30pt '${registeredFontName}'`;
           // Shift labels slightly right for spacing
           const labelOffsetX = this.LABEL_MARGIN + 20;
-          ctx.fillText("Clouds", labelOffsetX, yOffset + this.SQUARE_HEIGHT / 2 + 5);
-          ctx.fillText("Transparency", labelOffsetX, yOffset + subRowHeight + this.SQUARE_HEIGHT / 2 + 5);
-          ctx.fillText("Seeing", labelOffsetX, yOffset + subRowHeight * 2 + this.SQUARE_HEIGHT / 2 + 5);
-          ctx.fillText("Sun", labelOffsetX, yOffset + subRowHeight * 3 + this.SQUARE_HEIGHT / 2 + 5);
+          const cloudHeight = displayMode === "clouds" ? this.SQUARE_HEIGHT * 2 : this.SQUARE_HEIGHT;
+          ctx.fillText("Clouds", labelOffsetX, yOffset + cloudHeight / 2 + 5);
+          if (displayMode === "all") {
+              ctx.fillText("Transparency", labelOffsetX, yOffset + subRowHeight + this.SQUARE_HEIGHT / 2 + 5);
+              ctx.fillText("Seeing", labelOffsetX, yOffset + subRowHeight * 2 + this.SQUARE_HEIGHT / 2 + 5);
+              ctx.fillText("Sun", labelOffsetX, yOffset + subRowHeight * 3 + this.SQUARE_HEIGHT / 2 + 5);
+          }
           this.logger.verbose(`  Row labels drawn`);
 
          // Get current time in this location's timezone
@@ -350,12 +358,14 @@ export class SkyConditionsImage {
         for (let j = 0; j < this.NUM_SQUARES; j++) {
             const x = this.LEFT_MARGIN + j * this.SQUARE_WITH_BORDER;
 
-            // Draw empty placeholder for each of the three rows
+            // Draw empty placeholder for each visible row
             ctx.fillStyle = EMPTY_SQUARE_COLOR;
-            ctx.fillRect(x, yOffset, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
-            ctx.fillRect(x, yOffset + subRowHeight, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
-            ctx.fillRect(x, yOffset + subRowHeight * 2, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
-            ctx.fillRect(x, yOffset + subRowHeight * 3, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
+            ctx.fillRect(x, yOffset, this.SQUARE_WIDTH, cloudHeight);
+            if (displayMode === "all") {
+                ctx.fillRect(x, yOffset + subRowHeight, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
+                ctx.fillRect(x, yOffset + subRowHeight * 2, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
+                ctx.fillRect(x, yOffset + subRowHeight * 3, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
+            }
 
             const tUTC = globalStartUTC.clone().add(j, 'hours');
             const nowForLocationUTC = moment.tz(location.timezone).utc();
@@ -382,27 +392,29 @@ export class SkyConditionsImage {
             const cloudPercent = cloudData?.Value?.ActualValue ?? null;
             if (cloudPercent !== null) {
                 ctx.fillStyle = this.getCloudCoverColor(cloudPercent);
-                ctx.fillRect(x, yOffset, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
+                ctx.fillRect(x, yOffset, this.SQUARE_WIDTH, cloudHeight);
             }
 
-            // Transparency
-            const transparencyData = transparencySeries[indexToUse];
-            const transparencyValue = transparencyData?.Value?.ActualValue ?? null;
-            if (transparencyValue !== null) {
-                ctx.fillStyle = this.getTransparencyColor(transparencyValue);
-                ctx.fillRect(x, yOffset + subRowHeight, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
-            }
+            if (displayMode === "all") {
+                // Transparency
+                const transparencyData = transparencySeries[indexToUse];
+                const transparencyValue = transparencyData?.Value?.ActualValue ?? null;
+                if (transparencyValue !== null) {
+                    ctx.fillStyle = this.getTransparencyColor(transparencyValue);
+                    ctx.fillRect(x, yOffset + subRowHeight, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
+                }
 
-            // Seeing
-            const seeingData = seeingSeries[indexToUse];
-            const seeingValue = seeingData?.Value?.ActualValue ?? null;
-            if (seeingValue !== null) {
-                ctx.fillStyle = this.getSeeingColor(seeingValue);
-                ctx.fillRect(x, yOffset + subRowHeight * 2, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
-            }
+                // Seeing
+                const seeingData = seeingSeries[indexToUse];
+                const seeingValue = seeingData?.Value?.ActualValue ?? null;
+                if (seeingValue !== null) {
+                    ctx.fillStyle = this.getSeeingColor(seeingValue);
+                    ctx.fillRect(x, yOffset + subRowHeight * 2, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
+                }
 
-            ctx.fillStyle = sunStates[j] || '#081a3a';
-            ctx.fillRect(x, yOffset + subRowHeight * 3, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
+                ctx.fillStyle = sunStates[j] || '#081a3a';
+                ctx.fillRect(x, yOffset + subRowHeight * 3, this.SQUARE_WIDTH, this.SQUARE_HEIGHT);
+            }
          }
 
         // current time line removed by request

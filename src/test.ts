@@ -34,7 +34,7 @@ async function run() {
 
     try {
         logger.info('Fetching sky conditions data...');
-        const result = await skyImage.getImage(config.title, config.apiKey, config.baseURL, effectiveCacheDurationMinutes, config.locations, config.outputFilename);
+        const result = await skyImage.getImage(config.title, config.apiKey, config.baseURL, effectiveCacheDurationMinutes, config.locations, config.outputFilename, config.displayMode);
 
         if (result !== null && result.jpegImg !== null) {
             // If an injected writer was used, it has already saved the image. Otherwise, write a fallback file.

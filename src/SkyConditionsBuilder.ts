@@ -22,7 +22,7 @@ export class SkyConditionsBuilder {
         try {
             const skyConditionsImage: SkyConditionsImage = new SkyConditionsImage(this.logger, this.writer, this.cache);
 
-            const result = await skyConditionsImage.getImage(config.title, config.apiKey, config.baseURL, config.cacheDurationMinutes, config.locations, config.outputFilename);
+            const result = await skyConditionsImage.getImage(config.title, config.apiKey, config.baseURL, config.cacheDurationMinutes, config.locations, config.outputFilename, config.displayMode);
 
             if (result !== null) {
                 this.logger.info(`SkyConditionsBuilder: Writing: ${config.outputFilename}`);

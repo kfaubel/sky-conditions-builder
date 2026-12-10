@@ -4,6 +4,7 @@
     "apiKey": "YOUR_ASTROSPHERIC_API_KEY_HERE",
     "cacheDurationMinutes": 1440,
     "outputFilename": "sky-conditions.jpg",
+    "displayMode": "clouds",
     "locations": [
         {
             "label": "Starfront",

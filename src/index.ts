@@ -3,4 +3,4 @@ export { SkyConditionsBuilder } from "./SkyConditionsBuilder";
 export { Logger } from "./Logger";
 export { ImageWriterInterface, SimpleImageWriter } from "./SimpleImageWriter";
 export { Kache } from "./Kache";
-export { SkyConditionsConfig, Location, ImageResult } from "./types";
+export { SkyConditionsConfig, DisplayMode, Location, ImageResult } from "./types";
